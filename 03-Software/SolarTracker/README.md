@@ -1,26 +1,10 @@
-# SHINE Python Solar Tracker — Simulation Prototype
-
-Laptop-side simulation of hybrid astronomical solar tracking with weather-aware calibration. **No motors are commanded.** The simulated photodiode is not a validated optical model.
-
-## Install
+# SHINE Solar Tracking Laboratory V2
+Python 3.10+ recommended. Simulation only; no motor commands. From this directory:
 
 ```bash
+python3 -m venv .venv
+source .venv/bin/activate
 python -m pip install -r requirements.txt
+python -m streamlit run app.py
 ```
-
-## Run
-
-```bash
-python tracker.py --lat 30.62 --lon -96.34 --once
-python tracker.py --lat 30.62 --lon -96.34 --interval 30
-```
-
-Replace example coordinates with the installation site. Internet is needed for weather; solar position is calculated locally. The program works in predictive-only mode if weather is unavailable.
-
-## Code layout
-- `solar_position`: pvlib azimuth/elevation from UTC and location
-- `WeatherClient`: Open-Meteo DNI, cloud cover, wind (cached)
-- `SimulatedPhotodiode`: mock light measurement, **not** real hardware
-- `Tracker.scan`: bounded virtual search, **no actuation**
-- `Tracker.step`: modes and target angles, **no USB commands**
-
+Open localhost:8501. Use Refresh current time for updated live position. Select a time zone appropriate to the coordinates. Historical weather requires internet; choose dates at least a week old for archive availability. Forecast and archive are modeled data from Open-Meteo, not local measurements. Solar geometry uses pvlib. The simulator uses idealized motor rate limits, biases and quadrant response; it is not validated hardware behavior. Cloud gating in simulation uses the selected synthetic cloud percentage, not the weather API. Optical power and focal shift are estimates, not temperature predictions. The hardware interface deliberately refuses all commands. Before connecting hardware, validate ADC calibration, encoder mapping, limits, communication watchdog, independent emergency stop and safe shutter behavior. Run tests with `python -m pytest -q`. Copy contents into the existing SolarTracker folder after reviewing conflicts; retain legacy code separately if desired.
