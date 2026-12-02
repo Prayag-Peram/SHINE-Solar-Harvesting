@@ -9,6 +9,7 @@ from shine.weather import fetch,daily_summary
 from shine.simulation import simulate
 from shine.tracking import quadrant_error
 from shine.hardware import ESP32
+from shine.prediction import schedule
 st.set_page_config(page_title='SHINE Solar Laboratory',layout='wide')
 st.title('SHINE | Solar Tracking Laboratory')
 st.caption('Engineering simulation • Physical motor commands disabled')
@@ -26,7 +27,7 @@ def get_path(lat,lon,day,zone,minutes=5): return trajectory(lat,lon,day,zone,min
 @st.cache_data(ttl=900)
 def get_weather(lat,lon,start,end,archive): return fetch(lat,lon,start,end,archive)
 path=get_path(lat,lon,day,zone); az,el=position(lat,lon,stamp)
-a,b,c,d,e=st.tabs(['Solar tracking','Weather & resources','Tracking simulator','Engineering analysis','Hardware interfaces'])
+a,b,c,d,e,f=st.tabs(['Solar tracking','Weather & resources','Tracking simulator','Engineering analysis','Hardware interfaces','Predictive tracking'])
 with a:
     cols=st.columns(3); cols[0].metric('Azimuth',f'{az:.2f}°'); cols[1].metric('Elevation',f'{el:.2f}°'); cols[2].metric('Solar state','Above horizon' if el>0 else 'Below horizon')
     st.caption(f'Solar position at {stamp.isoformat()} • Refresh to update live time')
@@ -62,3 +63,29 @@ with e:
     st.warning('ESP32, motors, encoders and photodiodes are disconnected. Physical actuation is disabled.')
     st.write('Reserved telemetry: four calibrated quadrant channels, encoder azimuth/elevation, timestamp.'); cols=st.columns(4); readings=[col.number_input(f'Q{i+1}',0.,4095.,250.,key=f'q{i}') for i,col in enumerate(cols)]; err=quadrant_error(readings)
     st.write('Manual sensor input:', {'horizontal_error':err[0],'vertical_error':err[1],'total':err[2]} if err else 'Invalid or saturated readings'); st.caption('Motor signs, optical calibration, limits and fail-safe shutter/interlocks must be validated before hardware operation.')
+
+with f:
+    st.subheader('Predictive solar trajectory planner')
+    st.caption('Astronomical reference schedule starting at the selected site and time. Simulation only; no motor commands.')
+    cols=st.columns(3)
+    hours=cols[0].slider('Prediction horizon (hours)',1,72,24)
+    seconds=cols[1].selectbox('Setpoint interval (seconds)',[10,30,60,120,300],index=2)
+    minimum=cols[2].slider('Minimum operating elevation (degrees)',0,45,10)
+    plan=schedule(lat,lon,stamp,hours,seconds,minimum)
+    valid=plan[plan.above_minimum]
+    idx=st.slider('Trajectory playback step',0,len(plan)-1,0)
+    row=plan.iloc[idx]; selected=plan.index[idx]
+    st.write(f'Predicted time: {selected.isoformat()}')
+    m=st.columns(3); m[0].metric('Predicted azimuth',f'{row.azimuth_deg:.2f}°'); m[1].metric('Predicted elevation',f'{row.elevation_deg:.2f}°'); m[2].metric('Reference status','Eligible' if row.above_minimum else 'Below operating limit')
+    xyz=np.array([vector(x,y) for x,y in zip(plan.azimuth_deg,plan.elevation_deg)])
+    shown=xyz.copy(); shown[~plan.above_minimum.to_numpy()]=np.nan
+    v=xyz[idx]; fig=go.Figure()
+    fig.add_scatter3d(x=shown[:,0],y=shown[:,1],z=shown[:,2],mode='lines',name='Future eligible path')
+    fig.add_scatter3d(x=[0,v[0]],y=[0,v[1]],z=[0,v[2]],mode='lines+markers',name='Selected sun direction')
+    ring=np.linspace(0,2*np.pi,100); fig.add_scatter3d(x=np.cos(ring),y=np.sin(ring),z=np.zeros(100),mode='lines',name='Horizon')
+    fig.update_layout(scene=dict(xaxis_title='East',yaxis_title='North',zaxis_title='Up',aspectmode='cube',xaxis_range=[-1,1],yaxis_range=[-1,1],zaxis_range=[-1,1]),height=500)
+    st.plotly_chart(fig,use_container_width=True)
+    st.line_chart(plan[['reference_azimuth_deg','reference_elevation_deg']]); st.line_chart(plan[['azimuth_rate_deg_s','elevation_rate_deg_s']])
+    st.write('Upcoming reference setpoints'); st.dataframe(plan.iloc[idx:idx+20])
+    st.download_button('Export predictive reference schedule',plan.to_csv(),'predictive_schedule.csv')
+    st.caption('Rates are geometric finite differences, not motor speeds. Azimuth wraps at north. Weather, travel limits, calibration and safety interlocks are not applied; never execute this CSV directly on hardware.')
